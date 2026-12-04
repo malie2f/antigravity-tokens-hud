@@ -146,6 +146,9 @@
         amber: "#d97706",
         amberBg: "rgba(217, 119, 6, 0.12)",
         red: "#dc2626",
+        redBg: "rgba(220, 38, 38, 0.11)",
+        purple: "#7c3aed",
+        teal: "#0d9488",
         ringTrack: "rgba(10, 10, 12, 0.13)",
         popBg: "rgba(255, 255, 255, 0.97)",
         popBorder: "rgba(10, 10, 12, 0.10)",
@@ -184,6 +187,9 @@
       amber: "#fbbf24",
       amberBg: "rgba(251, 191, 36, 0.14)",
       red: "#f87171",
+      redBg: "rgba(248, 113, 113, 0.14)",
+      purple: "#a78bfa",
+      teal: "#2dd4bf",
       ringTrack: "rgba(255, 255, 255, 0.14)",
       popBg: "#19191d",
       popBorder: "rgba(255, 255, 255, 0.1)",
@@ -446,20 +452,110 @@
       (document.head || document.documentElement).appendChild(style);
     }
     style.textContent = `
-      .agy-usage-scroll::-webkit-scrollbar {
-        width: 4px !important;
+      .agy-usage-scroll[data-native-scrollbar],
+      .agy-popover-scroll[data-native-scrollbar] {
+        scrollbar-width: auto !important;
       }
-      .agy-usage-scroll::-webkit-scrollbar-track {
+      .agy-usage-scroll[data-native-scrollbar]::-webkit-scrollbar,
+      .agy-popover-scroll[data-native-scrollbar]::-webkit-scrollbar {
+        display: block !important;
+        width: 4px !important;
+        height: 4px !important;
+      }
+      .agy-usage-scroll[data-native-scrollbar]::-webkit-scrollbar-track,
+      .agy-popover-scroll[data-native-scrollbar]::-webkit-scrollbar-track {
         background: transparent !important;
       }
-      .agy-usage-scroll::-webkit-scrollbar-thumb {
+      .agy-usage-scroll[data-native-scrollbar]::-webkit-scrollbar-thumb,
+      .agy-popover-scroll[data-native-scrollbar]::-webkit-scrollbar-thumb {
         background: rgba(128, 134, 139, 0.35) !important;
         border-radius: 999px !important;
       }
-      .agy-usage-scroll::-webkit-scrollbar-thumb:hover {
+      .agy-usage-scroll[data-native-scrollbar]::-webkit-scrollbar-thumb:hover,
+      .agy-popover-scroll[data-native-scrollbar]::-webkit-scrollbar-thumb:hover {
         background: rgba(128, 134, 139, 0.6) !important;
       }
     `;
+  }
+
+  function ensurePopoverElement() {
+    let popover = document.getElementById("antigravity-token-popover");
+    if (!popover) {
+      popover = document.createElement("div");
+      popover.id = "antigravity-token-popover";
+      document.body.appendChild(popover);
+    } else if (popover.parentElement !== document.body) {
+      document.body.appendChild(popover);
+    }
+    return popover;
+  }
+
+  function positionPopover() {
+    if (!isPopoverOpen) return;
+    const popover = document.getElementById("antigravity-token-popover");
+    const btn = document.getElementById("antigravity-token-btn");
+    if (!popover || !btn || !document.body.contains(btn)) return;
+    const rect = btn.getBoundingClientRect();
+    const popWidth = 360;
+    const margin = 8;
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - popWidth - margin));
+    const bottom = Math.max(margin, window.innerHeight - rect.top + 6);
+    const maxHeight = Math.max(220, rect.top - 16);
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.bottom = `${Math.round(bottom)}px`;
+    popover.style.maxHeight = `${Math.round(maxHeight)}px`;
+  }
+
+  function getCategoryColor(key, T) {
+    if (key === "messages") return T.accent;
+    if (key === "tools") return T.amber;
+    if (key === "system") return T.purple;
+    if (key === "skills") return T.green;
+    if (key === "subagents") return T.teal;
+    return T.textMuted;
+  }
+
+  function renderContextBreakdown(session, pct, T) {
+    const items = Array.isArray(session?.context_breakdown) ? session.context_breakdown : [];
+    const ctx = session?.context_size || 0;
+    if (!items.length || ctx <= 0) return "";
+    const fillWidth = Math.min(100, Math.max(2, Number(pct) || 0)).toFixed(1);
+    const topItems = items.slice(0, 4);
+    const restTok = items.slice(4).reduce((s, x) => s + (x.tokens || 0), 0);
+    const legend = restTok > 0 ? [...topItems, { key: "other", label: "其他", tokens: restTok }] : topItems;
+
+    return `
+      <div style="width: 100%; height: 4px; border-radius: 999px; background: ${T.ringTrack}; overflow: hidden; display: flex;">
+        <div style="width: ${fillWidth}%; height: 100%; display: flex; gap: 1px;">
+          ${items.map(c => {
+            const w = Math.max(1, ((c.tokens || 0) / ctx) * 100).toFixed(1);
+            const col = getCategoryColor(c.key, T);
+            return `<div style="width: ${w}%; height: 100%; background: ${col};" title="${c.label}: ${fmtContextNum(c.tokens)} (${c.percent}%)"></div>`;
+          }).join("")}
+        </div>
+      </div>
+      <div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 10px; color: ${T.textDim}; line-height: 1.3;">
+        ${legend.map(c => `
+          <span style="display: inline-flex; align-items: center; gap: 3.5px;" title="${c.label}: ${fmtContextNum(c.tokens)}">
+            <span style="width: 5px; height: 5px; border-radius: 50%; background: ${getCategoryColor(c.key, T)}; flex-shrink: 0;"></span>
+            <span>${c.label.replace("对话消息", "消息").replace("工具定义", "工具").replace("系统提示", "系统")} ${fmtContextNum(c.tokens)}</span>
+          </span>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function formatTurnSpeedSub(session) {
+    const dur = session?.duration_s || 0;
+    if (dur <= 0) return "暂无生成记录";
+    const outTok = session?.output_tokens || 0;
+    const ttft = session?.ttft_s || 0;
+    const sdur = session?.stream_s || 0;
+    const wholeTps = session?.whole_tps || 0;
+    if (session?.speed_mode === "stream" && sdur > 0) {
+      return `最近: ${outTok} tok · 流式 ${sdur}s (首字 ${ttft}s${wholeTps > 0 ? ` · 整轮 ${wholeTps}` : ""})`;
+    }
+    return `最近: ${outTok} tok · 整轮 ${dur}s (首字 ${ttft}s)`;
   }
 
   function getModelDotColor(family, T) {
@@ -492,7 +588,7 @@
       <div style="display: flex; justify-content: flex-end; font-size: 10px; color: ${T.textDim}; margin-bottom: 6px;">
         <span>新增 / 总吞吐 (命中率)</span>
       </div>
-      <div class="agy-usage-scroll" style="max-height: 175px; overflow-y: auto; margin-right: -12px; padding-right: 12px; display: flex; flex-direction: column; gap: 5px;">
+      <div class="agy-usage-scroll" data-native-scrollbar="true" style="max-height: 175px; overflow-y: auto; margin-right: -10px; padding-right: 10px; display: flex; flex-direction: column; gap: 5px;">
         ${models.map(m => {
           const dotColor = getModelDotColor(m.family, T);
           return `
@@ -578,7 +674,10 @@
         b.getAttribute("aria-label")?.includes("Select model") ||
         (b.textContent && (b.textContent.includes("Gemini") || b.textContent.includes("Flash") || b.textContent.includes("Pro") || b.textContent.includes("Argon")))
       );
-    if (!modelTrigger) return;
+    if (!modelTrigger) {
+      window.__AGY_CLOSE_POPOVER__();
+      return;
+    }
 
     const modelWrapper = modelTrigger.closest(".no-focus-agent-input") || modelTrigger.parentElement;
     if (!modelWrapper || !modelWrapper.parentElement) return;
@@ -598,11 +697,9 @@
     const tps = session.speed_tps || 0;
     const avgTps = session.avg_tps || 0;
     const peakTps = session.peak_tps || 0;
-    const dur = session.duration_s || 0;
-    const ttft = session.ttft_s || 0;
-    const sdur = session.stream_s || 0;
-    const outTok = session.output_tokens || 0;
     const totalTurns = session.total_turns || 0;
+    const cacheAnom = session.cache_anomaly || null;
+    const turnSpeedSub = formatTurnSpeedSub(session);
 
     // Native Toolbar Button (Flush ghost button, auto-adapts to Onyx Light & Dark)
     let btn = document.getElementById("antigravity-token-btn");
@@ -676,14 +773,13 @@
       <svg id="agy-btn-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: ${T.chevron}; margin-left: 1px; transition: transform 0.2s ease; transform: ${isPopoverOpen ? 'rotate(180deg)' : 'rotate(0deg)'};">
         <polyline points="6 9 12 15 18 9"></polyline>
       </svg>
-      <div id="antigravity-token-popover"></div>
     `;
 
     renderPopover();
 
     function renderPopover() {
       const PT = getThemePalette();
-      const popover = document.getElementById("antigravity-token-popover");
+      const popover = ensurePopoverElement();
       if (!popover) return;
 
       const chev = document.getElementById("agy-btn-chevron");
@@ -700,13 +796,15 @@
       btn.style.background = PT.btnOpenBg;
       btn.style.color = PT.btnActiveText;
 
+      popover.className = "agy-popover-scroll";
+      popover.setAttribute("data-native-scrollbar", "true");
       popover.style.cssText = [
         "display: block",
-        "position: absolute",
-        "bottom: 34px",
-        "left: 0",
+        "position: fixed",
+        "box-sizing: border-box",
         "width: 360px",
         "padding: 16px",
+        "overflow-y: auto",
         `background: ${PT.popBg}`,
         `border: 1px solid ${PT.popBorder}`,
         "border-radius: 12px",
@@ -717,6 +815,7 @@
         "cursor: default",
         "backdrop-filter: blur(20px)"
       ].join("; ");
+      positionPopover();
 
       popover.onclick = (e) => e.stopPropagation();
 
@@ -738,7 +837,7 @@
             <div>
               <div style="font-size: 12.5px; color: ${PT.textSub};">生成速度</div>
               <div id="agy-pop-dur" style="font-size: 10.5px; color: ${PT.textDim}; margin-top: 1px;">
-                ${dur > 0 ? `最近: ${outTok} tok · ${dur}s (首字 ${ttft}s · 流式 ${sdur}s)` : "暂无生成记录"}
+                ${turnSpeedSub}
               </div>
             </div>
             <div style="text-align: right;">
@@ -756,7 +855,7 @@
           </div>
 
           <!-- Context Window Usage (Auto-Compaction Threshold): 已用/压缩阈值 百分之 + 进度圆圈 -->
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: ${session.context_breakdown?.length ? '5px' : '7px'};">
             <div style="display: flex; align-items: center; gap: 5px;">
               <span style="font-size: 12.5px; color: ${PT.textSub};">当前上下文 (压缩阈值)</span>
               <span id="agy-pop-compact-badge" style="display: ${compactCount > 0 ? 'inline-block' : 'none'}; font-size: 9.5px; background: ${PT.amberBg}; color: ${PT.amber}; padding: 1px 4px; border-radius: 3px; font-weight: 500;">已压缩 ${compactCount}次</span>
@@ -767,15 +866,19 @@
               <span id="agy-pop-ctx-ring" style="display: inline-flex; align-items: center;">${renderCircleRing(pct, 15, 5.5, 2.0, PT)}</span>
             </div>
           </div>
+          <div id="agy-pop-ctx-breakdown" style="display: ${session.context_breakdown?.length ? 'block' : 'none'}; margin-bottom: 7px;">
+            ${renderContextBreakdown(session, pct, PT)}
+          </div>
 
           <!-- Cache Hit Rate -->
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="display: flex; align-items: center; gap: 4px;">
               <span style="font-size: 12px; color: ${PT.textSub};">上下文缓存命中率</span>
               <span style="font-size: 9.5px; background: ${PT.greenBg}; color: ${PT.green}; padding: 1px 4px; border-radius: 3px; font-weight: 500;">Cache</span>
+              <span id="agy-pop-cache-alert" style="display: ${cacheAnom ? 'inline-block' : 'none'}; font-size: 9.5px; background: ${PT.redBg}; color: ${PT.red}; padding: 1px 4px; border-radius: 3px; font-weight: 500;" title="短间隔内上下文缓存突然失效/下降">${cacheAnom ? `掉缓存 ${cacheAnom.prev_hit}%→${cacheAnom.cur_hit}%` : ''}</span>
             </div>
             <div style="text-align: right;">
-              <span id="agy-pop-cache-hit" style="font-size: 12.5px; font-weight: 600; color: ${PT.green};">${cacheHitPct.toFixed(1)}%</span>
+              <span id="agy-pop-cache-hit" style="font-size: 12.5px; font-weight: 600; color: ${cacheAnom ? PT.red : PT.green};">${cacheHitPct.toFixed(1)}%</span>
               <span id="agy-pop-cache-sub" style="font-size: 10px; color: ${PT.textDim}; margin-left: 4px;">(会话总计 ${sessCacheHitPct.toFixed(1)}%)</span>
             </div>
           </div>
@@ -853,11 +956,9 @@
     const tps = session.speed_tps || 0;
     const avgTps = session.avg_tps || 0;
     const peakTps = session.peak_tps || 0;
-    const dur = session.duration_s || 0;
-    const ttft = session.ttft_s || 0;
-    const sdur = session.stream_s || 0;
-    const outTok = session.output_tokens || 0;
     const totalTurns = session.total_turns || 0;
+    const cacheAnom = session.cache_anomaly || null;
+    const turnSpeedSub = formatTurnSpeedSub(session);
 
     // Update Toolbar Button
     const speedEl = document.getElementById("agy-btn-speed");
@@ -880,7 +981,7 @@
       if (popSpeed) popSpeed.textContent = tps > 0 ? `${tps} tok/s` : "0.0 tok/s";
 
       const popDur = document.getElementById("agy-pop-dur");
-      if (popDur) popDur.textContent = dur > 0 ? `最近: ${outTok} tok · ${dur}s (首字 ${ttft}s · 流式 ${sdur}s)` : "暂无生成记录";
+      if (popDur) popDur.textContent = turnSpeedSub;
 
       const popAvgSpeed = document.getElementById("agy-pop-avg-speed");
       if (popAvgSpeed) popAvgSpeed.textContent = avgTps > 0 ? `${avgTps} tok/s` : "0.0 tok/s";
@@ -900,6 +1001,13 @@
       const popCtxRing = document.getElementById("agy-pop-ctx-ring");
       if (popCtxRing) popCtxRing.innerHTML = renderCircleRing(pct, 15, 5.5, 2.0, T);
 
+      const popCtxBreakdown = document.getElementById("agy-pop-ctx-breakdown");
+      if (popCtxBreakdown) {
+        const bdHtml = renderContextBreakdown(session, pct, T);
+        popCtxBreakdown.style.display = bdHtml ? "block" : "none";
+        popCtxBreakdown.innerHTML = bdHtml;
+      }
+
       const popCompactBadge = document.getElementById("agy-pop-compact-badge");
       if (popCompactBadge) {
         popCompactBadge.style.display = compactCount > 0 ? "inline-block" : "none";
@@ -907,7 +1015,16 @@
       }
 
       const popCacheHit = document.getElementById("agy-pop-cache-hit");
-      if (popCacheHit) popCacheHit.textContent = `${cacheHitPct.toFixed(1)}%`;
+      if (popCacheHit) {
+        popCacheHit.textContent = `${cacheHitPct.toFixed(1)}%`;
+        popCacheHit.style.color = cacheAnom ? T.red : T.green;
+      }
+
+      const popCacheAlert = document.getElementById("agy-pop-cache-alert");
+      if (popCacheAlert) {
+        popCacheAlert.style.display = cacheAnom ? "inline-block" : "none";
+        popCacheAlert.textContent = cacheAnom ? `掉缓存 ${cacheAnom.prev_hit}%→${cacheAnom.cur_hit}%` : "";
+      }
 
       const popCacheSub = document.getElementById("agy-pop-cache-sub");
       if (popCacheSub) popCacheSub.textContent = `(会话总计 ${sessCacheHitPct.toFixed(1)}%)`;
@@ -917,28 +1034,44 @@
 
       const usageContainer = document.getElementById("agy-usage-tab-content");
       if (usageContainer) usageContainer.innerHTML = renderUsageContent(newData, T);
+
+      positionPopover();
     }
 
     return true;
   };
 
-  // Document click/ESC listeners (registered only once)
-  if (!window.__AGY_LISTENER_SET__) {
-    window.__AGY_LISTENER_SET__ = true;
-
-    document.addEventListener("click", (e) => {
+  // Document click/ESC/resize listeners (hot-reloadable singleton handlers)
+  try {
+    if (window.__AGY_DOC_CLICK_HANDLER__) {
+      document.removeEventListener("click", window.__AGY_DOC_CLICK_HANDLER__);
+    }
+    if (window.__AGY_DOC_KEY_HANDLER__) {
+      document.removeEventListener("keydown", window.__AGY_DOC_KEY_HANDLER__);
+    }
+    if (window.__AGY_WIN_RESIZE_HANDLER__) {
+      window.removeEventListener("resize", window.__AGY_WIN_RESIZE_HANDLER__);
+    }
+    window.__AGY_DOC_CLICK_HANDLER__ = (e) => {
       const btn = document.getElementById("antigravity-token-btn");
-      if (btn && !btn.contains(e.target)) {
+      const pop = document.getElementById("antigravity-token-popover");
+      if ((!btn || !btn.contains(e.target)) && (!pop || !pop.contains(e.target))) {
         window.__AGY_CLOSE_POPOVER__();
       }
-    });
-
-    document.addEventListener("keydown", (e) => {
+    };
+    window.__AGY_DOC_KEY_HANDLER__ = (e) => {
       if (e.key === "Escape") {
         window.__AGY_CLOSE_POPOVER__();
       }
-    });
-  }
+    };
+    window.__AGY_WIN_RESIZE_HANDLER__ = () => {
+      if (isPopoverOpen) positionPopover();
+    };
+    document.addEventListener("click", window.__AGY_DOC_CLICK_HANDLER__);
+    document.addEventListener("keydown", window.__AGY_DOC_KEY_HANDLER__);
+    window.addEventListener("resize", window.__AGY_WIN_RESIZE_HANDLER__);
+    window.__AGY_LISTENER_SET__ = true;
+  } catch (_) {}
 
   // Hot-reloadable router, navigation & theme watcher (always uses latest getActiveConvId & theme!)
   try {

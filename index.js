@@ -145,8 +145,14 @@ function fetchTokenStats() {
     if (process.platform !== "win32") {
       env.PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", process.env.PATH || ""].join(":");
     }
-    execFile(pythonBin, [TOKEN_STATS_SCRIPT, "--json"], { timeout: 10000, maxBuffer: 4 * 1024 * 1024, env }, (err, stdout) => {
+    execFile(pythonBin, [TOKEN_STATS_SCRIPT, "--json"], { timeout: 45000, maxBuffer: 16 * 1024 * 1024, env }, (err, stdout, stderr) => {
       if (err || !stdout) {
+        try {
+          fs.appendFileSync(
+            path.join(__dirname, "error.log"),
+            `[${new Date().toISOString()}] fetchTokenStats failed: ${err?.message || "empty stdout"} ${stderr ? "| " + stderr.trim().slice(0, 200) : ""}\n`
+          );
+        } catch (_) {}
         resolve(null);
         return;
       }
